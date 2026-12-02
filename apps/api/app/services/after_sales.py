@@ -48,10 +48,10 @@ def create(db, order_id, user_id, kind, reason):
 
 def settle(db, request, order):
     for item in sorted(order.items, key=lambda i: i.product_id or 0):
-        result = db.execute(update(Product).where(Product.id == item.product_id)
-                            .values(stock_quantity=Product.stock_quantity + item.quantity))
-        if result.rowcount != 1:
-            raise HTTPException(409, "Purchased SKU unavailable for restocking")
+        if item.product_id is None:
+            continue
+        db.execute(update(Product).where(Product.id == item.product_id)
+                   .values(stock_quantity=Product.stock_quantity + item.quantity))
     payment = order.payment
     if not payment or payment.status != "succeeded" or payment.payment_method not in ("card", "upi"):
         return
@@ -64,9 +64,13 @@ def settle(db, request, order):
 
 
 def decide(db, request_id, target):
-    order_id = db.scalar(select(ServiceRequest.order_id).where(ServiceRequest.id == request_id))
-    order = lock_order(db, order_id)
-    request = db.get(ServiceRequest, request_id, populate_existing=True)
+    request = db.scalar(
+        select(ServiceRequest).where(ServiceRequest.id == request_id)
+        .with_for_update().execution_options(populate_existing=True)
+    )
+    if request is None:
+        raise HTTPException(404, "Service request not found")
+    order = lock_order(db, request.order_id)
     transitions = {"REQUESTED": ("APPROVED", "REJECTED")}
     if request.kind == "return":
         transitions.update(APPROVED=("RECEIVED",), RECEIVED=("COMPLETED",))

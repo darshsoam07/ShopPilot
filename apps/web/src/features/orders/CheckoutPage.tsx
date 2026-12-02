@@ -8,6 +8,7 @@ import { ApiError, postJson } from '../../services/http';
 import { getCart } from '../cart/api';
 import { addressUrl, useAddresses, type Address } from './AddressesPage';
 import { submitCheckoutOrder, validateCouponCode } from './api';
+import { buildCheckoutSignature, resolveIdempotencyKey, type CheckoutAttempt } from './checkoutAttempt';
 import { CheckoutStepper } from './CheckoutStepper';
 import type { CheckoutPayload } from './types';
 
@@ -71,23 +72,40 @@ export function CheckoutPage() {
       setChoice(String(address.id)); setSaveAddress(false); goTo(2);
     },
   });
-  const attempt = useRef<{ signature: string; key: string } | null>(null);
+  const attempt = useRef<CheckoutAttempt | null>(null);
+  const submitting = useRef(false);
   const place = useMutation({
     mutationFn: () => {
       const payload = { ...(selected ? { address_id: selected.id, billing_address: sameBilling ? undefined : billing }
         : { shipping: { ...shipping, country, phone, billing_address: sameBilling ? undefined : billing } }),
         carrier, simulate_failure: payment !== 'cod' && decline, payment_method: payment, coupon_code: applied?.valid ? applied.code : undefined };
-      const signature = JSON.stringify(payload);
-      if (attempt.current?.signature !== signature) attempt.current = { signature, key: crypto.randomUUID() };
+      const signature = buildCheckoutSignature(payload, cart.data?.updated_at, cart.data?.items ?? []);
+      attempt.current = resolveIdempotencyKey(attempt.current, signature);
       return submitCheckoutOrder({ ...payload, idempotency_key: attempt.current.key });
     },
-    onError: error => { if (error instanceof ApiError && error.status === 402) attempt.current = null; },
+    onError: error => {
+      if (error instanceof ApiError && (error.status === 402 || error.status === 409)) {
+        attempt.current = null;
+      }
+      if (error instanceof ApiError && error.status === 409) {
+        void client.invalidateQueries({ queryKey: ['cart'] });
+      }
+    },
     onSuccess: order => {
+      attempt.current = null;
       void client.invalidateQueries({ queryKey: ['cart'] });
       void client.invalidateQueries({ queryKey: ['orders'] });
       navigate('/orders?placed=' + order.id);
     },
+    onSettled: () => {
+      submitting.current = false;
+    },
   });
+  const submitOrder = () => {
+    if (submitting.current || place.isPending || couponBlocks) return;
+    submitting.current = true;
+    place.mutate();
+  };
 
   if (cart.isPending) {
     return (
@@ -205,8 +223,8 @@ export function CheckoutPage() {
                 </ul>
                 <p className="review-totals tnum">Subtotal {rupees(cart.data.subtotal)} · Discount {rupees(applied?.discount_amount ?? 0)}</p>
                 <div className="checkout-actions">
-                  <button type="button" className="btn-ghost" disabled={place.isPending} onClick={() => goTo(2)}><ArrowLeft size={15} aria-hidden="true" />Back</button>
-                  <button type="button" className="btn-primary" disabled={place.isPending || couponBlocks} onClick={() => place.mutate()}>
+                  <button type="button" className="btn-ghost" disabled={place.isPending} onClick={() => { place.reset(); goTo(2); }}><ArrowLeft size={15} aria-hidden="true" />Back</button>
+                  <button type="button" className="btn-primary" disabled={place.isPending || couponBlocks} onClick={submitOrder}>
                     Place order · <span className="tnum">₹{estimatedTotal}</span>
                   </button>
                 </div>

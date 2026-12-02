@@ -11,8 +11,13 @@ def list_products(db: Session, *, query: str | None = None, limit: int = 20, off
                   min_price=None, max_price=None, in_stock=False, category=None, sort="newest"):
     filters = [] if include_inactive else [Product.is_active.is_(True)]
     if query:
-        term = f"%{query.strip()}%"
-        filters.append(or_(Product.name.ilike(term), Product.description.ilike(term), Product.sku.ilike(term)))
+        term = query.strip()
+        if term:
+            filters.append(or_(
+                Product.name.icontains(term, autoescape=True),
+                Product.description.icontains(term, autoescape=True),
+                Product.sku.icontains(term, autoescape=True),
+            ))
     if min_price is not None:
         filters.append(Product.price >= min_price)
     if max_price is not None:

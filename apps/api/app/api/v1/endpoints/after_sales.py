@@ -2,7 +2,7 @@ from datetime import datetime
 from decimal import Decimal
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Query
 from pydantic import BaseModel, ConfigDict, StringConstraints
 from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session, selectinload
 from app.api.deps import get_admin_user, get_current_user
 from app.db.session import get_db
 from app.models.after_sales import ServiceRequest
+from app.models.order import Order
 from app.models.user import User
 from app.services import after_sales
 
@@ -50,21 +51,34 @@ class RequestView(BaseModel):
     refund: RefundView | None
 
 
+class AdminQueueView(RequestView):
+    customer_id: int
+    payment_status: str
+    items: list[str]
+
+
 @router.post("/orders/{order_id}/after-sales", response_model=RequestView, status_code=201)
 def create(order_id: int, payload: RequestInput, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     return after_sales.create(db, order_id, user.id, payload.kind, payload.reason)
 
 
 @router.get("/after-sales", response_model=list[RequestView])
-def mine(db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+def mine(limit: int = Query(50, ge=1, le=100), offset: int = Query(0, ge=0),
+         db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     return db.scalars(select(ServiceRequest).where(ServiceRequest.user_id == user.id)
-                      .options(selectinload(ServiceRequest.refund)).order_by(ServiceRequest.id.desc())).all()
+                      .options(selectinload(ServiceRequest.refund))
+                      .order_by(ServiceRequest.id.desc()).offset(offset).limit(limit)).all()
 
 
-@router.get("/admin/after-sales")
-def queue(kind: Kind | None = None, status: str | None = None, db: Session = Depends(get_db),
-          admin: User = Depends(get_admin_user)):
-    query = select(ServiceRequest).options(selectinload(ServiceRequest.refund), selectinload(ServiceRequest.order))
+@router.get("/admin/after-sales", response_model=list[AdminQueueView])
+def queue(kind: Kind | None = None, status: str | None = None,
+          limit: int = Query(50, ge=1, le=100), offset: int = Query(0, ge=0),
+          db: Session = Depends(get_db), admin: User = Depends(get_admin_user)):
+    query = select(ServiceRequest).options(
+        selectinload(ServiceRequest.refund),
+        selectinload(ServiceRequest.order).selectinload(Order.items),
+        selectinload(ServiceRequest.order).selectinload(Order.payment),
+    )
     if kind:
         query = query.where(ServiceRequest.kind == kind)
     if status:
@@ -72,7 +86,7 @@ def queue(kind: Kind | None = None, status: str | None = None, db: Session = Dep
     return [dict(**RequestView.model_validate(row).model_dump(), customer_id=row.user_id,
                  payment_status=row.order.payment.status if row.order.payment else "unrecorded",
                  items=[f"{i.product_name} ({i.sku}) × {i.quantity}" for i in row.order.items])
-            for row in db.scalars(query.order_by(ServiceRequest.id.desc()))]
+            for row in db.scalars(query.order_by(ServiceRequest.id.desc()).offset(offset).limit(limit))]
 
 
 @router.patch("/admin/after-sales/{request_id}", response_model=RequestView)

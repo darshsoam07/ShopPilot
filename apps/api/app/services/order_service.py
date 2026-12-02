@@ -53,24 +53,59 @@ def checkout(db: Session, user_id: int, shipping_address: dict, payment_method="
         if cart is None or not cart.items:
             raise HTTPException(status_code=400, detail="Your cart is empty")
 
+        fees = {"DHL": Decimal("15.99"), "FedEx": Decimal("9.99"), "GLS": Decimal("7.99")}
+        if carrier is not None and carrier not in fees:
+            raise HTTPException(status_code=422, detail="Unsupported shipping carrier")
+
         failed = decline and payment_method != "cod"
         purchase = db.begin_nested() if failed else None
-        order = Order(user_id=user_id, status="PROCESSING" if payment_method == "cod" else "PAID",
-                      payment_method=payment_method, receipt_number=f"SP-{uuid4().hex.upper()}", total_amount=Decimal("0.00"), currency="INR", shipping_address=shipping_address)
-        db.add(order)
-        db.flush()
 
         total = Decimal("0.00")
+        locked_lines: list[tuple[Product, int, Decimal, Decimal]] = []
         for cart_item in sorted(cart.items, key=lambda item: item.product_id):
             product = db.scalar(select(Product).where(Product.id == cart_item.product_id).with_for_update()
                                 .execution_options(populate_existing=True))
             if product is None or not product.is_active:
                 raise HTTPException(status_code=409, detail="A product in your cart is no longer available")
-
             quantity = cart_item.quantity
+            if product.stock_quantity < quantity:
+                raise HTTPException(status_code=409, detail=f"Insufficient stock for {product.name}")
             unit_price = product.price
             line_total = unit_price * quantity
+            locked_lines.append((product, quantity, unit_price, line_total))
+            total += line_total
 
+        discount_amount = Decimal("0.00")
+        applied_code: str | None = None
+        final_subtotal = total
+        if coupon_code:
+            quote = validate_coupon(db, coupon_code, total)
+            if not quote.valid:
+                raise HTTPException(status_code=400, detail=quote.message)
+            applied_code = quote.code
+            discount_amount = quote.discount_amount
+            final_subtotal = quote.final_total
+
+        shipping_cost = fees[carrier] if carrier else Decimal("0.00")
+        order_total = final_subtotal + shipping_cost
+
+        order = Order(
+            user_id=user_id,
+            status="PROCESSING" if payment_method == "cod" else "PAID",
+            payment_method=payment_method,
+            receipt_number=f"SP-{uuid4().hex.upper()}",
+            subtotal_amount=total,
+            discount_amount=discount_amount,
+            coupon_code=applied_code,
+            shipping_cost=shipping_cost,
+            total_amount=order_total,
+            currency="INR",
+            shipping_address=shipping_address,
+        )
+        db.add(order)
+        db.flush()
+
+        for product, quantity, unit_price, line_total in locked_lines:
             inventory_update = db.execute(
                 update(Product)
                 .where(
@@ -94,20 +129,6 @@ def checkout(db: Session, user_id: int, shipping_address: dict, payment_method="
                     line_total=line_total,
                 )
             )
-            total += line_total
-
-        order.subtotal_amount = total
-        order.total_amount = total
-        if coupon_code:
-            quote = validate_coupon(db, coupon_code, total)
-            if not quote.valid:
-                raise HTTPException(status_code=400, detail=quote.message)
-            order.coupon_code = quote.code
-            order.discount_amount = quote.discount_amount
-            order.total_amount = quote.final_total
-        fees = {"DHL": Decimal("15.99"), "FedEx": Decimal("9.99"), "GLS": Decimal("7.99")}
-        order.shipping_cost = fees[carrier] if carrier else Decimal("0.00")
-        order.total_amount += order.shipping_cost
         attempt = PaymentAttempt(user_id=user_id, payment_method=payment_method, currency=order.currency,
                                  amount=order.total_amount, idempotency_key=key, reference=f"PAY-{uuid4().hex}",
                                  status="failed" if failed else ("pending" if payment_method == "cod" else "succeeded"))
@@ -129,15 +150,19 @@ def checkout(db: Session, user_id: int, shipping_address: dict, payment_method="
         raise
 
 
-def list_orders(db: Session, user_id: int) -> list[Order]:
-    return list(
+def list_orders(db: Session, user_id: int, *, limit: int = 50, offset: int = 0) -> tuple[list[Order], int]:
+    total = db.scalar(select(func.count()).select_from(Order).where(Order.user_id == user_id)) or 0
+    items = list(
         db.scalars(
             select(Order)
-            .options(selectinload(Order.items))
+            .options(selectinload(Order.items), selectinload(Order.payment))
             .where(Order.user_id == user_id)
             .order_by(Order.created_at.desc(), Order.id.desc())
+            .limit(limit)
+            .offset(offset)
         ).all()
     )
+    return items, total
 
 
 def get_order(db: Session, user_id: int, order_id: int) -> Order:

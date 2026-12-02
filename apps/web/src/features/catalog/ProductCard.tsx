@@ -3,6 +3,7 @@ import { useId } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { ArrowRight, Check, Plus } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
+import { useHoverCapable } from '../../lib/motion';
 import { getJson } from '../../services/http';
 import { useAddToCart } from '../cart/useAddToCart';
 import { ProductImage, resolveImageSrc } from './ProductImage';
@@ -21,8 +22,9 @@ const rupees = (value: string) => '₹' + Number(value).toLocaleString('en-IN');
 export function ProductCard({ product, priority = false }: { product: Product; priority?: boolean }) {
   const titleId = useId();
   const { isAuthenticated } = useAuth();
+  const canHover = useHoverCapable();
   const family = useQuery({
-    queryKey: ['variants', String(product.id)],
+    queryKey: ['variants-family', product.family ?? product.id],
     queryFn: () => getJson<Product[]>('/api/v1/products/' + product.id + '/variants'),
     enabled: !!product.family,
   });
@@ -40,7 +42,7 @@ export function ProductCard({ product, priority = false }: { product: Product; p
         <div className="product-image-wrap">
           <Link className="product-card__link" to={target} aria-label={'View ' + product.name}>
             <ProductImage url={media.primary} name={product.name} priority={priority} />
-            {media.primary && secondary && (
+            {canHover && media.primary && secondary && (
               <span className="product-card__alt" aria-hidden="true"
                 style={{ backgroundImage: `url("${resolveImageSrc(secondary)}")` }} />
             )}

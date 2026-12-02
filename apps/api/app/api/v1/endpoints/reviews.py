@@ -1,5 +1,5 @@
 from typing import Optional
-from fastapi import APIRouter, Depends, status
+from fastapi import APIRouter, Depends, Query, status
 from sqlalchemy.orm import Session
 
 from app.api import deps
@@ -13,10 +13,14 @@ router = APIRouter()
 @router.get("/{product_id}/reviews", response_model=ProductReviewsResponse)
 def list_product_reviews(
     product_id: int,
+    limit: int = Query(50, ge=1, le=100),
+    offset: int = Query(0, ge=0),
     db: Session = Depends(deps.get_db),
     current_user: Optional[User] = Depends(deps.get_optional_user),
 ) -> ProductReviewsResponse:
-    return review_service.get_product_reviews_bundle(db, product_id, current_user)
+    return review_service.get_product_reviews_bundle(
+        db, product_id, current_user, limit=limit, offset=offset
+    )
 
 
 @router.post(

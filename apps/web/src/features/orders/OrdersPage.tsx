@@ -27,7 +27,7 @@ export function OrdersPage() {
               <div className="order-card-heading"><div><small>ORDER #{order.id}</small><strong>{new Date(order.created_at).toLocaleString()}</strong></div><span className="order-status">{order.status}</span></div>
               <div className="order-card-items">{order.items.map((item) => <div key={item.id}><span>{item.product_name} ({item.sku}) × {item.quantity}</span><strong>₹{Number(item.line_total).toLocaleString('en-IN')}</strong></div>)}</div>
               <p>Receipt {order.receipt_number ?? '#' + order.id} · {order.payment_method.toUpperCase()}</p>
-              {order.payment && <p>Payment {order.payment.status} � {order.payment.reference}</p>}
+              {order.payment && <p>Payment {order.payment.status} · {order.payment.reference}</p>}
               <address>{Object.values(order.shipping_address).filter(Boolean).join(', ')}</address>
               <ol className="order-stages">{stages.map((stage, index) => <li key={stage} aria-current={stage === order.status ? 'step' : undefined}
                 data-done={index <= stages.indexOf(order.status)}>{stage === 'PAID' && order.payment_method === 'cod' ? 'Pay on delivery' : stage}</li>)}</ol>
