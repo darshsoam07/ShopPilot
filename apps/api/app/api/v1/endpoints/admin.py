@@ -1,4 +1,5 @@
 from fastapi import APIRouter, Depends, File, Query, HTTPException, UploadFile
+from fastapi.concurrency import run_in_threadpool
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_admin_user
@@ -60,10 +61,15 @@ async def admin_upload_product_image(
     _admin: User = Depends(get_admin_user),
     db: Session = Depends(get_db),
 ):
-    if db.get(Product, product_id) is None:
+    if await run_in_threadpool(db.get, Product, product_id) is None:
         raise HTTPException(status_code=404, detail="Product not found")
     image_url = await storage_service.save_product_image(image)
-    return product_service.update_product(db, product_id, AdminProductUpdate(image_url=image_url))
+    return await run_in_threadpool(
+        product_service.update_product,
+        db,
+        product_id,
+        AdminProductUpdate(image_url=image_url),
+    )
 
 
 @router.get("/orders", response_model=OrderListResponse)

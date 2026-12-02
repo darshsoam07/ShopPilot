@@ -2,6 +2,7 @@ import { useState } from 'react';
 import type { FormEvent } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
+import { safeRedirectTarget } from '../catalog/urlParams';
 
 export function AuthPage({ mode }: { mode: 'login' | 'register' }) {
   const isRegister = mode === 'register';
@@ -21,7 +22,7 @@ export function AuthPage({ mode }: { mode: 'login' | 'register' }) {
     try {
       if (isRegister) await register({ full_name: fullName, email, password });
       else await login({ email, password });
-      const destination = (location.state as { from?: string } | null)?.from ?? '/';
+      const destination = safeRedirectTarget(location.state);
       navigate(destination, { replace: true });
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Unable to authenticate. Please try again.');

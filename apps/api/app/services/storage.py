@@ -1,9 +1,15 @@
+import asyncio
 from pathlib import Path
 from uuid import uuid4
 
 from fastapi import HTTPException, UploadFile
 
 from app.core.config import settings
+
+
+def _write_upload_bytes(destination: Path, filename: str, content: bytes) -> None:
+    destination.mkdir(parents=True, exist_ok=True)
+    (destination / filename).write_bytes(content)
 
 
 class LocalStorageService:
@@ -34,9 +40,8 @@ class LocalStorageService:
             raise HTTPException(status_code=415, detail="Image content does not match its declared image type")
 
         destination = Path(settings.MEDIA_DIR)
-        destination.mkdir(parents=True, exist_ok=True)
         filename = f"{uuid4().hex}{extension}"
-        (destination / filename).write_bytes(content)
+        await asyncio.to_thread(_write_upload_bytes, destination, filename, content)
         return f"/media/{filename}"
 
 

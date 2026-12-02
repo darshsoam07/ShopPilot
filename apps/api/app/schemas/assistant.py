@@ -53,3 +53,11 @@ class AssistantQueryResponse(BaseModel):
     recommended_products: list[ProductResponse] = Field(default_factory=list)
     action: AgentToolAction | None = None
     follow_up_prompts: list[str] = Field(default_factory=list)
+
+
+class ChatHistoryItem(BaseModel):
+    role: Literal["user", "assistant"]
+    content: str
+    recommended_products: list[ProductResponse] = Field(default_factory=list)
+    action: AgentToolAction | None = None
+    follow_up_prompts: list[str] = Field(default_factory=list)

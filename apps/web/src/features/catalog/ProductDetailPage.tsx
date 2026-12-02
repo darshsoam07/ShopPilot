@@ -62,7 +62,7 @@ function ProductExperience({ productId, openAssistant, focusTarget }: { focusTar
   const detail = useQuery({ queryKey: ['product', productId], queryFn: () => getJson<Product>('/api/v1/products/' + productId) });
   const related = useQuery({ queryKey: ['products', 'related'], queryFn: () => getProducts('limit=4&in_stock=true') });
   const variants = useQuery({ queryKey: ['variants', productId], queryFn: () => getJson<Product[]>('/api/v1/products/' + productId + '/variants') });
-  const add = useAddToCart(detail.data?.id ?? 0);
+  const add = useAddToCart(detail.data?.id ?? 0, { autoReset: false });
 
   if (detail.isPending) return <PdpSkeleton />;
   if (!detail.data) {

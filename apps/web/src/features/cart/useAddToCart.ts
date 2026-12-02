@@ -2,8 +2,8 @@ import { useEffect } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { addCartItem } from './api';
 
-/** Adds `quantity` units (default 1) and returns to idle after the confirmation has been seen. */
-export function useAddToCart(productId: number) {
+/** Adds `quantity` units (default 1); optionally clears confirmation after a brief delay. */
+export function useAddToCart(productId: number, { autoReset = true }: { autoReset?: boolean } = {}) {
   const client = useQueryClient();
   const mutation = useMutation({
     mutationFn: (quantity: number | void) => addCartItem(productId, quantity || 1),
@@ -11,9 +11,9 @@ export function useAddToCart(productId: number) {
   });
   const { isSuccess, reset } = mutation;
   useEffect(() => {
-    if (!isSuccess) return;
+    if (!isSuccess || !autoReset) return;
     const timer = window.setTimeout(reset, 2200);
     return () => window.clearTimeout(timer);
-  }, [isSuccess, reset]);
+  }, [isSuccess, autoReset, reset]);
   return mutation;
 }

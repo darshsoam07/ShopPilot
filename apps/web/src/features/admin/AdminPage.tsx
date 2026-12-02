@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { getJson, patchJson, postJson, uploadFile } from '../../services/http';
@@ -18,6 +18,7 @@ export function AdminPage() {
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
   const [imageFiles, setImageFiles] = useState<Record<number, File>>({});
+  const createFormRef = useRef<HTMLFormElement>(null);
   const productsQuery = useQuery({
     queryKey: ['admin-products'],
     queryFn: () => getJson<ProductListResponse>('/api/v1/admin/products?limit=100'),
@@ -25,7 +26,12 @@ export function AdminPage() {
 
   const createMutation = useMutation({
     mutationFn: (payload: CreateProductPayload) => postJson<Product>('/api/v1/admin/products', payload),
-    onSuccess: () => { queryClient.invalidateQueries({ queryKey: ['admin-products'] }); setMessage('Product created.'); setError(''); },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['admin-products'] });
+      createFormRef.current?.reset();
+      setMessage('Product created.');
+      setError('');
+    },
     onError: (cause) => setError(cause instanceof Error ? cause.message : 'Could not create product.'),
   });
   const updateMutation = useMutation({
@@ -58,7 +64,6 @@ export function AdminPage() {
       stock_quantity: Number(values.get('stock_quantity') ?? 0),
     };
     setMessage(''); setError(''); createMutation.mutate(payload);
-    event.currentTarget.reset();
   }
 
   return (
@@ -67,7 +72,7 @@ export function AdminPage() {
       {message && <div className="success-note">{message}</div>}
       {error && <div className="form-error" role="alert">{error}</div>}
       <div className="admin-layout">
-        <form className="checkout-panel admin-create-form" onSubmit={createProduct}>
+        <form ref={createFormRef} className="checkout-panel admin-create-form" onSubmit={createProduct}>
           <p className="eyebrow">CATALOGUE</p><h2>Add a product</h2>
           <label>Product name<input name="name" minLength={2} required /></label>
           <label>Slug<input name="slug" pattern="[a-z0-9]+(?:-[a-z0-9]+)*" placeholder="wireless-headphones" required /></label>

@@ -7,6 +7,7 @@ import { useDebounce } from '../../hooks/useDebounce';
 import { getJson } from '../../services/http';
 import { LAYOUT_ID, SPRING, TRANSITION } from '../../lib/motion';
 import { ProductGrid, ProductGridSkeleton } from './ProductGrid';
+import { sanitizePage } from './urlParams';
 import type { Product } from './types';
 
 interface CatalogResponse {
@@ -36,7 +37,7 @@ export const CatalogPage = () => {
   const minPriceParam = searchParams.get('min_price') || '';
   const maxPriceParam = searchParams.get('max_price') || '';
   const sortParam = searchParams.get('sort') || 'relevance';
-  const pageParam = Number(searchParams.get('page') || '1');
+  const pageParam = sanitizePage(searchParams.get('page'));
 
   const [view, setView] = useState<View>('grid');
   const [filtersOpen, setFiltersOpen] = useState(false);

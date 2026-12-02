@@ -12,8 +12,10 @@ router = APIRouter()
 
 
 @router.get("/addresses", response_model=list[AddressResponse])
-def addresses(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    return db.scalars(select(Address).where(Address.user_id == user.id).order_by(Address.is_default.desc(), Address.id)).all()
+def addresses(limit: int = Query(50, ge=1, le=100), offset: int = Query(0, ge=0),
+              user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    return db.scalars(select(Address).where(Address.user_id == user.id)
+                      .order_by(Address.is_default.desc(), Address.id).offset(offset).limit(limit)).all()
 
 
 @router.post("/addresses", response_model=AddressResponse, status_code=201)

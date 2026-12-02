@@ -126,7 +126,12 @@ def build_ai_sentiment_digest(
 
 
 def get_product_reviews_bundle(
-    db: Session, product_id: int, current_user: Optional[User] = None
+    db: Session,
+    product_id: int,
+    current_user: Optional[User] = None,
+    *,
+    limit: int = 50,
+    offset: int = 0,
 ) -> ProductReviewsResponse:
     product = db.get(Product, product_id)
     if not product or not product.is_active:
@@ -140,6 +145,8 @@ def get_product_reviews_bundle(
         .options(joinedload(ProductReview.user))
         .where(ProductReview.product_id == product_id)
         .order_by(ProductReview.created_at.desc(), ProductReview.id.desc())
+        .offset(offset)
+        .limit(limit)
     )
     rows = list(db.scalars(stmt).all())
 

@@ -39,9 +39,8 @@ export function Navbar({ open }: { open: () => void }) {
   }, [expanded]);
 
   const clearPrivateQueries = () => {
-    queryClient.removeQueries({ queryKey: ['addresses'] });
-    queryClient.removeQueries({ queryKey: ['cart'] });
-    queryClient.removeQueries({ queryKey: ['orders'] });
+    ['addresses', 'cart', 'orders', 'after-sales', 'admin-after-sales', 'admin-orders', 'admin-products', 'assistant-history']
+      .forEach(key => queryClient.removeQueries({ queryKey: [key] }));
   };
   const handleLogout = () => { logout(); clearPrivateQueries(); };
   useEffect(() => {

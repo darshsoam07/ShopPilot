@@ -1,4 +1,4 @@
-from fastapi import HTTPException, APIRouter, Depends, status
+from fastapi import HTTPException, APIRouter, Depends, Query, status
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user
@@ -38,9 +38,14 @@ def check_coupon(payload: CouponValidateRequest, user: User = Depends(get_curren
 
 
 @router.get("", response_model=OrderListResponse)
-def list_my_orders(current_user: User = Depends(get_current_user), db: Session = Depends(get_db)) -> dict:
-    orders = order_service.list_orders(db, current_user.id)
-    return {"items": orders, "total": len(orders)}
+def list_my_orders(
+    limit: int = Query(50, ge=1, le=100),
+    offset: int = Query(0, ge=0),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    orders, total = order_service.list_orders(db, current_user.id, limit=limit, offset=offset)
+    return {"items": orders, "total": total}
 
 
 @router.get("/{order_id}", response_model=OrderResponse)

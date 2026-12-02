@@ -1,12 +1,13 @@
 import re
 from decimal import Decimal
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Query
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from app.agents import shopping_agent
-from app.schemas.assistant import AssistantQueryRequest, AssistantQueryResponse
+from app.core.rate_limit import rate_limit
+from app.schemas.assistant import AssistantQueryRequest, AssistantQueryResponse, ChatHistoryItem
 from app.api.deps import get_current_user, get_optional_user
 from app.db.session import get_db
 from app.models.order import Order
@@ -36,7 +37,11 @@ def recommendations(payload: RecommendationRequest, db: Session = Depends(get_db
     if budget is not None:
         statement = statement.where(Product.price <= budget)
     if words:
-        term_filters = [or_(Product.name.ilike(f"%{word}%"), Product.description.ilike(f"%{word}%"), Product.sku.ilike(f"%{word}%")) for word in words]
+        term_filters = [or_(
+            Product.name.icontains(word, autoescape=True),
+            Product.description.icontains(word, autoescape=True),
+            Product.sku.icontains(word, autoescape=True),
+        ) for word in words]
         # At least one meaningful query token should match; keep catalogue-driven results grounded.
         statement = statement.where(or_(*term_filters))
     products = list(db.scalars(statement.order_by(Product.price.asc(), Product.name.asc()).limit(payload.limit)).all())
@@ -58,7 +63,8 @@ def assistant_order_lookup(
     return get_order(db, current_user.id, order_id)
 
 
-@router.post("/chat", response_model=AssistantQueryResponse)
+@router.post("/chat", response_model=AssistantQueryResponse,
+             dependencies=[Depends(rate_limit("assistant_chat", max_requests=40, window_seconds=60))])
 def chat(payload: AssistantQueryRequest, db: Session = Depends(get_db), user: User | None = Depends(get_optional_user)):
     result = shopping_agent.run(db, user, payload)
     if user:
@@ -76,8 +82,9 @@ def chat(payload: AssistantQueryRequest, db: Session = Depends(get_db), user: Us
     return result
 
 
-@router.get("/history")
-def history(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+@router.get("/history", response_model=list[ChatHistoryItem])
+def history(limit: int = Query(100, ge=1, le=200), offset: int = Query(0, ge=0),
+            user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     rows = db.scalars(select(ChatMessage).join(ChatSession).where(ChatSession.user_id == user.id)
-                      .order_by(ChatMessage.id.desc()).limit(100)).all()
+                      .order_by(ChatMessage.id.desc()).offset(offset).limit(limit)).all()
     return [{"role": row.role, **row.body} for row in reversed(rows)]
